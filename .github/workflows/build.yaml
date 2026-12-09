@@ -1,4 +1,5 @@
-# Unzips chatbot.zip from this repo and publishes it to GitHub Pages.
+# Publishes the BCE Patna Chatbot to GitHub Pages.
+# Supports both direct unzipped files in the repo (recommended) and chatbot.zip fallback.
 # This file must live at:  .github/workflows/build.yaml
 # One-time setup: repo Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
 name: Deploy to GitHub Pages
@@ -27,21 +28,62 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v4
 
-      - name: Unzip the chatbot and build the site
+      - name: Build the site
         run: |
-          set -e
-          mkdir _unzipped _site
-          zipfile=$(ls *.zip | head -n 1)
-          echo "Using $zipfile"
-          unzip -q "$zipfile" -d _unzipped
-          # Find the folder that holds index.html (works even if the zip has a folder inside)
-          page=$(find _unzipped -name index.html -not -path "*/__MACOSX/*" | head -n 1)
-          if [ -z "$page" ]; then
-            page=$(find _unzipped -name bce_chatbot.html -not -path "*/__MACOSX/*" | head -n 1)
+          set -euo pipefail
+          stage="$RUNNER_TEMP/site"
+          rm -rf "$stage" _unzipped _site
+          mkdir -p "$stage"
+
+          # 1. Prefer unzipped chatbot files already in the repo
+          dir=""
+          if [ -f index.html ] || [ -f bce_chatbot.html ]; then
+            dir="."
+          else
+            page=$(find . -maxdepth 3 \( -name "index.html" -o -name "bce_chatbot.html" \) \
+              -not -path "./.git/*" \
+              -not -path "./.github/*" \
+              -not -path "*/__MACOSX/*" | sort | head -n 1 || true)
+            if [ -n "$page" ]; then
+              dir=$(dirname "$page")
+            fi
           fi
-          dir=$(dirname "$page")
-          cp -r "$dir"/. _site/
-          if [ ! -f _site/index.html ]; then cp _site/bce_chatbot.html _site/index.html; fi
+
+          if [ -n "$dir" ]; then
+            echo "Publishing directly from folder: $dir"
+            cp -r "$dir"/. "$stage/"
+          else
+            # 2. Fallback: unzip chatbot.zip (or the first .zip found)
+            zipfile=$(find . -maxdepth 2 -name "*.zip" -not -path "./.git/*" | sort | head -n 1 || true)
+            if [ -z "$zipfile" ]; then
+              echo "Error: No index.html, bce_chatbot.html, or .zip file found in this repository."
+              exit 1
+            fi
+            echo "Unzipping $zipfile"
+            mkdir -p _unzipped
+            unzip -q "$zipfile" -d _unzipped
+            page=$(find _unzipped -name "index.html" -not -path "*/__MACOSX/*" | head -n 1 || true)
+            if [ -z "$page" ]; then
+              page=$(find _unzipped -name "bce_chatbot.html" -not -path "*/__MACOSX/*" | head -n 1 || true)
+            fi
+            if [ -z "$page" ]; then
+              echo "Error: Neither index.html nor bce_chatbot.html was found inside $zipfile."
+              exit 1
+            fi
+            dir=$(dirname "$page")
+            cp -r "$dir"/. "$stage/"
+          fi
+
+          # Ensure index.html exists and remove repo-only files from the published output
+          if [ ! -f "$stage/index.html" ] && [ -f "$stage/bce_chatbot.html" ]; then
+            cp "$stage/bce_chatbot.html" "$stage/index.html"
+          fi
+          rm -rf "$stage/.git" "$stage/.github" "$stage/_unzipped" "$stage/_site"
+          find "$stage" -maxdepth 1 -name "*.zip" -delete
+          touch "$stage/.nojekyll"
+
+          mkdir -p _site
+          cp -r "$stage"/. _site/
           ls -R _site
 
       - name: Set up Pages
