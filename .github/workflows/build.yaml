@@ -1,8 +1,7 @@
-# Publishes the BCE Patna Chatbot to GitHub Pages.
-# Supports both direct unzipped files in the repo (recommended) and chatbot.zip fallback.
+# Tests the BCE Patna Chatbot automatically, then publishes it to GitHub Pages.
 # This file must live at:  .github/workflows/build.yaml
 # One-time setup: repo Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
-name: Deploy to GitHub Pages
+name: Test & Deploy to GitHub Pages
 
 on:
   push:
@@ -26,7 +25,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Get the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build the site
         run: |
@@ -74,7 +73,6 @@ jobs:
             cp -r "$dir"/. "$stage/"
           fi
 
-          # Ensure index.html exists and remove repo-only files from the published output
           if [ ! -f "$stage/index.html" ] && [ -f "$stage/bce_chatbot.html" ]; then
             cp "$stage/bce_chatbot.html" "$stage/index.html"
           fi
@@ -84,13 +82,23 @@ jobs:
 
           mkdir -p _site
           cp -r "$stage"/. _site/
-          ls -R _site
+
+      - name: Run automated chatbot self-test
+        run: |
+          if [ -f test.js ]; then
+            node test.js _site
+          elif [ -f _site/test.js ]; then
+            node _site/test.js _site
+          else
+            echo "⚠️ test.js not found — skipping automated tests."
+          fi
+          rm -f _site/test.js
 
       - name: Set up Pages
         uses: actions/configure-pages@v5
 
       - name: Upload the site
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
