@@ -1,6 +1,5 @@
-# Tests the BCE Patna Chatbot automatically, then publishes it to GitHub Pages.
+# Tests the BCE Patna Chatbot automatically, stamps a fresh cache version, and publishes to GitHub Pages.
 # This file must live at:  .github/workflows/build.yaml
-# One-time setup: repo Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
 name: Test & Deploy to GitHub Pages
 
 on:
@@ -27,14 +26,13 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v6
 
-      - name: Build the site
+      - name: Build the site & stamp fresh cache version
         run: |
           set -euo pipefail
           stage="$RUNNER_TEMP/site"
           rm -rf "$stage" _unzipped _site
           mkdir -p "$stage"
 
-          # 1. Prefer unzipped chatbot files already in the repo
           dir=""
           if [ -f index.html ] || [ -f bce_chatbot.html ]; then
             dir="."
@@ -52,7 +50,6 @@ jobs:
             echo "Publishing directly from folder: $dir"
             cp -r "$dir"/. "$stage/"
           else
-            # 2. Fallback: unzip chatbot.zip (or the first .zip found)
             zipfile=$(find . -maxdepth 2 -name "*.zip" -not -path "./.git/*" | sort | head -n 1 || true)
             if [ -z "$zipfile" ]; then
               echo "Error: No index.html, bce_chatbot.html, or .zip file found in this repository."
@@ -79,6 +76,15 @@ jobs:
           rm -rf "$stage/.git" "$stage/.github" "$stage/_unzipped" "$stage/_site"
           find "$stage" -maxdepth 1 -name "*.zip" -delete
           touch "$stage/.nojekyll"
+
+          # Stamp a unique build ID so browsers & service workers auto-update with zero manual cache clearing
+          BUILD_ID="${GITHUB_RUN_NUMBER:-0}-${GITHUB_SHA:0:7}"
+          echo "Stamping cache version: $BUILD_ID"
+          for f in "$stage/sw.js" "$stage/index.html" "$stage/bce_chatbot.html"; do
+            if [ -f "$f" ]; then
+              sed -i "s/__BUILD_ID__/$BUILD_ID/g" "$f"
+            fi
+          done
 
           mkdir -p _site
           cp -r "$stage"/. _site/
